@@ -6,11 +6,13 @@
 function usage {
   [Console]::Error.WriteLine(@'
 
-Usage: pide_ai_cli PORT [OPTIONS] TOOL [JSON | KEY=STRING ... | KEY:=JSON ...]
+Usage: pide_ai_cli PORT [OPTIONS] TOOL [JSON | (KEY=STRING | KEY:=JSON) ...]
 
   Options are:
     -p           report progress
 
+  Arguments are one JSON object, or KEY=STRING for strings and KEY:=JSON for
+  other JSON values, e.g. get_state node=Foo.thy start_line:=10 'details:=["goals"]'.
   Prints result on stdout, progress and errors on stderr. Exits 1 on error.
   list_extensions show_input_schema:=true lists tools with their arguments.
 
