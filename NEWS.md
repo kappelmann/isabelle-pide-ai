@@ -4,6 +4,8 @@ PIDE AI NEWS -- history of user-relevant changes
 New in this PIDE AI version
 ---------------------------
 
+* Tools awaiting a stable document state now support timeouts (default configurable via `pide_ai_await_stable_document_state_timeout`).
+    Also available on branch `Isabelle2026`.
 * Improved `get_session_state` statistics: latest and maximum values instead of averages, more task/worker counts, CPU and GC times and ratios. Keys `tasks_*`/`workers_*` renamed to `ml_tasks_*`/`ml_workers_*`. INCOMPATIBILITY.
     Also available on branch `Isabelle2026`.
 * Java statistics are now sampled by the server and also work without sessions.

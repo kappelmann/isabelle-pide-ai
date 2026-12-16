@@ -54,6 +54,10 @@ object PIDE_AI_Tool_Schema {
   def progress_delay_arg(default: String): JSON_Schema.Arg[Option[Time]] =
     JSON_Schema.Arg.optional("progress_delay_ms", s"Between reports. Default: $default.",
       ms_format(0))
+  val await_stable_timeout_arg = JSON_Schema.Arg.optional(
+    "await_stable_document_state_timeout_ms",
+    s"Max. wait. 0 = no limit. Default: ${PIDE_AI_Session.await_stable_timeout_option}.",
+    ms_format(0))
 
   def show_thy_statuses_arg(
     name: String,

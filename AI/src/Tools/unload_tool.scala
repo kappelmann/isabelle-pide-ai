@@ -15,7 +15,8 @@ class Unload_Tool extends PIDE_AI_Tool("unload") with PIDE_AI_Tool.Destructive {
     JSON_Schema.Format.list(JSON_Schema.Format.string))
 
   def input_schema: JSON.Object.T = JSON_Schema.object_schema(
-    List(PIDE_AI_Tool_Schema.running_session_arg, nodes_arg))
+    List(PIDE_AI_Tool_Schema.running_session_arg, nodes_arg,
+      PIDE_AI_Tool_Schema.await_stable_timeout_arg))
 
   def handle(
     server: PIDE_AI_Server,
@@ -30,8 +31,15 @@ class Unload_Tool extends PIDE_AI_Tool("unload") with PIDE_AI_Tool.Destructive {
       val node_names =
         nodes.map(session.resources.node_name(snapshot.version.nodes, _, context.cwd))
       val (unloaded, change) = session.unload(node_names, progress, context.cwd)
-      if (unloaded.nonEmpty) session.await_stable(change, progress)
-      JSON_Object("unloaded" -> unloaded.map(session.resources.print_node_name(_, context.cwd)))
+      val unloaded_names = unloaded.map(session.resources.print_node_name(_, context.cwd))
+      if (unloaded.nonEmpty) {
+        PIDE_AI_Tool_Util.await_stable_timeout_error(Some("Unload of " +
+          commas_quote(unloaded_names) + " submitted but not yet applied")) {
+          session.await_stable(change, PIDE_AI_Tool_Util.await_stable_timeout_param(session, args),
+            progress)
+        }
+      }
+      JSON_Object("unloaded" -> unloaded_names)
     }
 }
 

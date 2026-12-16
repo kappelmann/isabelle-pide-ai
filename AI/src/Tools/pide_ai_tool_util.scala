@@ -104,14 +104,29 @@ object PIDE_AI_Tool_Util {
       session.resources.load_missing(session, node_names, progress)
     }
 
+  def await_stable_timeout_param(session: PIDE_AI_Session, args: JSON.Object.T): Option[Time] =
+    Some(PIDE_AI_Tool_Schema.await_stable_timeout_arg.get(args)
+      .getOrElse(session.await_stable_timeout)).filter(_ > Time.zero)
+
+  def await_stable_timeout_error[A](message: Option[String])(body: => A): A =
+    try body
+    catch {
+      case exn: PIDE_AI_Session.Await_Stable_Timeout =>
+        error(message.fold("Timed")(_ + ": timed") + " out after " + exn.timeout.ms +
+          " ms awaiting a stable document state. Check session state for running work or " +
+          "retry with larger " + PIDE_AI_Tool_Schema.await_stable_timeout_arg.name + ".")
+    }
+
   def sync_load_missing_stable_node_snapshot(
     session: PIDE_AI_Session,
     node_name: Document.Node.Name,
     sync: Sync,
+    await_stable_timeout: Option[Time],
     progress: PIDE_AI_Progress,
     cwd: Option[Path]
   ): Document.Snapshot = {
-    session.await_stable(sync_load_missing(session, List(node_name), sync, progress), progress)
+    session.await_stable(sync_load_missing(session, List(node_name), sync, progress),
+      await_stable_timeout, progress)
     val snapshot = session.node_snapshot(node_name)
     if (PIDE_AI_Nodes.node_theory(snapshot.version.nodes, node_name).isEmpty)
       error("File " + quote(session.resources.print_node_name(node_name, cwd)) +

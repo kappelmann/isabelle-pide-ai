@@ -14,7 +14,8 @@ class Edit_Get_State_Tool extends PIDE_AI_Tool("edit_get_state") with PIDE_AI_To
   val timeout_arg = Get_State_Tool.Request.timeout_arg(Time.seconds(5), "Edit + sync")
 
   def input_schema: JSON.Object.T = JSON_Schema.object_schema(
-    Edit_Tool.edit_args ::: Get_State_Tool.Request.args(timeout_arg))
+    Edit_Tool.edit_args ::: Get_State_Tool.Request.args(timeout_arg) :::
+    List(PIDE_AI_Tool_Schema.await_stable_timeout_arg))
 
   def handle(
     server: PIDE_AI_Server,
@@ -27,15 +28,20 @@ class Edit_Get_State_Tool extends PIDE_AI_Tool("edit_get_state") with PIDE_AI_To
       val session = PIDE_AI_Tool_Util.running_session_param(server.sessions, args)
       val node_name = PIDE_AI_Tool_Util.node_param(session, args, context.cwd)
       val request = Get_State_Tool.Request.from_json(args, timeout_arg)
+      val await_stable_timeout = PIDE_AI_Tool_Util.await_stable_timeout_param(session, args)
       val edit_sync =
         if (request.sync == PIDE_AI_Tool_Util.Sync.none) PIDE_AI_Tool_Util.Sync.none
         else PIDE_AI_Tool_Util.Sync.node
-      val (edited_lines, json) =
+      val (edited_lines, json, _) =
         Edit_Tool.load_edit_json(session, node_name, args, edit_sync, progress)
-      json ++ JSON.optional("state" -> PIDE_AI_Util.line_ranges_span(edited_lines).map {
-        case (start_line, end_line) => Get_State_Tool.sync_load_state(session, node_name,
-          start_line, Some(end_line), request, start, progress, context.cwd)
-      })
+      PIDE_AI_Tool_Util.await_stable_timeout_error(
+        Some(Edit_Tool.not_yet_applied_message(edited_lines))
+      ) {
+        json ++ JSON.optional("state" -> PIDE_AI_Util.line_ranges_span(edited_lines)
+          .map((start_line, end_line) => Get_State_Tool.sync_load_state(session, node_name,
+            start_line, Some(end_line), request, start, await_stable_timeout, progress,
+            context.cwd)))
+      }
     }
 }
 

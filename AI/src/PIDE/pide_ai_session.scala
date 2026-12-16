@@ -26,6 +26,11 @@ object PIDE_AI_Session {
     options.seconds(long_running_threshold_option)
   def build_report_nodes_status_delay(options: Options): Time =
     options.seconds("pide_ai_build_report_nodes_status_delay")
+  val await_stable_timeout_option = "pide_ai_await_stable_document_state_timeout"
+  def await_stable_timeout(options: Options): Time = options.seconds(await_stable_timeout_option)
+
+  class Await_Stable_Timeout(val timeout: Time) extends Exn.User_Error(
+    "Timed out after " + timeout.ms + " ms awaiting a stable document state")
 
   def reporting_build_status_progress(
     progress: PIDE_AI_Progress,
@@ -136,6 +141,7 @@ class PIDE_AI_Session private(
   def poll_delay: Time = PIDE_AI_Session.poll_delay(session_options)
   def progress_delay: Time = PIDE_AI_Session.progress_delay(session_options)
   def long_running_threshold: Time = PIDE_AI_Session.long_running_threshold(session_options)
+  def await_stable_timeout: Time = PIDE_AI_Session.await_stable_timeout(session_options)
 
   def base_session: String = resources.current_background.session_name
   def directories(): List[Path] = Sessions.directories(dirs, Nil).map(_._2)
@@ -197,14 +203,25 @@ class PIDE_AI_Session private(
 
   def tip_change: Document.Change = get_state().history.tip
 
-  def await_stable(change: Document.Change, progress: PIDE_AI_Progress): Unit =
+  def await_stable(
+    change: Document.Change,
+    timeout: Option[Time],
+    progress: PIDE_AI_Progress
+  ): Unit = {
+    val start = Time.now()
     await_while_ready(progress,
       elapsed => "Awaiting stable snapshot " + PIDE_AI_Progress.elapsed_text(elapsed),
       poll_delay, progress_delay) {
       val state = get_state()
       val unstable = state.history.undo_list.iterator.takeWhile(!state.is_stable(_))
-      Option.when(!unstable.contains(change))(())
+      if (!unstable.contains(change)) Some(())
+      else timeout match {
+        case Some(timeout) if Time.now() - start > timeout =>
+          throw new PIDE_AI_Session.Await_Stable_Timeout(timeout)
+        case _ => None
+      }
     }
+  }
 
   def node_snapshot(node_name: Document.Node.Name): Document.Snapshot =
     switch(snapshot(), node_name)

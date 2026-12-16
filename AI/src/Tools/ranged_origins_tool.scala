@@ -53,7 +53,8 @@ class Ranged_Origins_Tool extends PIDE_AI_Tool("ranged_origins") with PIDE_AI_To
   def input_schema: JSON.Object.T = JSON_Schema.object_schema(
     List(PIDE_AI_Tool_Schema.running_session_arg, PIDE_AI_Tool_Schema.node_arg,
       PIDE_AI_Tool_Schema.start_line_arg, PIDE_AI_Tool_Schema.opt_end_line_arg,
-      snippet_lines_arg, located_in_arg, kinds_arg, PIDE_AI_Tool_Schema.disk_sync_arg))
+      snippet_lines_arg, located_in_arg, kinds_arg, PIDE_AI_Tool_Schema.disk_sync_arg,
+      PIDE_AI_Tool_Schema.await_stable_timeout_arg))
 
   def handle(
     server: PIDE_AI_Server,
@@ -65,9 +66,11 @@ class Ranged_Origins_Tool extends PIDE_AI_Tool("ranged_origins") with PIDE_AI_To
       val cwd = context.cwd
       val session = PIDE_AI_Tool_Util.running_session_param(server.sessions, args)
       val node_name = PIDE_AI_Tool_Util.node_param(session, args, cwd)
-      val snapshot =
+      val snapshot = PIDE_AI_Tool_Util.await_stable_timeout_error(None) {
         PIDE_AI_Tool_Util.sync_load_missing_stable_node_snapshot(session, node_name,
-          PIDE_AI_Tool_Schema.disk_sync_arg.get(args), progress, cwd)
+          PIDE_AI_Tool_Schema.disk_sync_arg.get(args),
+          PIDE_AI_Tool_Util.await_stable_timeout_param(session, args), progress, cwd)
+      }
       val snippet_lines = snippet_lines_arg.get(args)
       val filter_node_names = located_in_arg.get(args).map { names =>
         val resources = session.resources

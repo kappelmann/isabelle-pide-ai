@@ -120,11 +120,12 @@ object Get_State_Tool {
     opt_end_line: Option[Int],
     request: Request,
     start: Time,
+    await_stable_timeout: Option[Time],
     progress: PIDE_AI_Progress,
     cwd: Option[Path]
   ): JSON.Object.T = {
     val snapshot0 = PIDE_AI_Tool_Util.sync_load_missing_stable_node_snapshot(
-      session, node_name, request.sync, progress, cwd)
+      session, node_name, request.sync, await_stable_timeout, progress, cwd)
     val range = PIDE_AI_Util.check_text_range(
       Line.Document(snapshot0.node.source), start_line, opt_end_line)
     val selection = PIDE_AI_Document_Command.Selection(snapshot0, Some(range))
@@ -215,7 +216,7 @@ class Get_State_Tool extends PIDE_AI_Tool("get_state") with PIDE_AI_Tool.Read_On
   def input_schema: JSON.Object.T = JSON_Schema.object_schema(
     List(PIDE_AI_Tool_Schema.running_session_arg, PIDE_AI_Tool_Schema.node_arg,
       PIDE_AI_Tool_Schema.start_line_default_arg, PIDE_AI_Tool_Schema.opt_end_line_arg) :::
-    Get_State_Tool.Request.args(timeout_arg))
+    Get_State_Tool.Request.args(timeout_arg) ::: List(PIDE_AI_Tool_Schema.await_stable_timeout_arg))
 
   def handle(
     server: PIDE_AI_Server,
@@ -227,10 +228,13 @@ class Get_State_Tool extends PIDE_AI_Tool("get_state") with PIDE_AI_Tool.Read_On
       val start = Time.now()
       val session = PIDE_AI_Tool_Util.running_session_param(server.sessions, args)
       val node_name = PIDE_AI_Tool_Util.node_param(session, args, context.cwd)
-      Get_State_Tool.sync_load_state(session, node_name,
-        PIDE_AI_Tool_Schema.start_line_default_arg.get(args),
-        PIDE_AI_Tool_Schema.opt_end_line_arg.get(args),
-        Get_State_Tool.Request.from_json(args, timeout_arg), start, progress, context.cwd)
+      PIDE_AI_Tool_Util.await_stable_timeout_error(None) {
+        Get_State_Tool.sync_load_state(session, node_name,
+          PIDE_AI_Tool_Schema.start_line_default_arg.get(args),
+          PIDE_AI_Tool_Schema.opt_end_line_arg.get(args),
+          Get_State_Tool.Request.from_json(args, timeout_arg), start,
+          PIDE_AI_Tool_Util.await_stable_timeout_param(session, args), progress, context.cwd)
+      }
     }
 }
 

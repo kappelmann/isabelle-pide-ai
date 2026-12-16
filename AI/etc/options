@@ -38,6 +38,9 @@ option pide_ai_build_report_nodes_status_delay : real = 5 for pide_ai
 option pide_ai_long_running_threshold : real = 4 for pide_ai
   -- "threshold for long-running commands in live documents (seconds)"
 
+option pide_ai_await_stable_document_state_timeout : real = 10 for pide_ai
+  -- "timeout for awaiting stable document states (seconds, 0 = disabled)"
+
 option pide_ai_consolidate_delay : real = 0.2 for pide_ai
   -- "delay to consolidate theories after their commands have finished (seconds)"
 
