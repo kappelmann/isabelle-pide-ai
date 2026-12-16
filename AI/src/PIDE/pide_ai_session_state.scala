@@ -32,79 +32,6 @@ object PIDE_AI_Session_State {
     }
   }
 
-  val ML_Heap_Used = new ML_Statistics.Field_MiB("size_heap_used", description = "heap used") {
-    override val domain: List[String] = List(ML_Statistics.Heap_Size.name,
-      ML_Statistics.Heap_Free_Minor.name)
-    override def unapply(props: Properties.T): Option[Double] =
-      for {
-        size <- ML_Statistics.Heap_Size.unapply(props)
-        free <- ML_Statistics.Heap_Free_Minor.unapply(props)
-      } yield Space.B(size).used(Space.B(free)).B
-  }
-
-  def ml_heap_collected(props: Properties.T): Boolean =
-    List(ML_Statistics.GCs_Minor, ML_Statistics.GCs_Major).exists(_.unapply(props).exists(_ > 0))
-
-  private def space_entry(key: String, bytes: Option[Double]): Option[JSON.Object.Entry] =
-    bytes.map(bytes => key -> Space.B(bytes).print)
-
-  private def space_average_maximum(
-    ml: ML_Statistics,
-    key: String,
-    field: ML_Statistics.Field
-  ): List[Option[JSON.Object.Entry]] = {
-    def entry(suffix: String, aggregate: ML_Statistics => Double) =
-      Option.when(ml.content.nonEmpty)(key + suffix -> Space.MiB(aggregate(ml)).print)
-    List(entry("_average", _.average(field)), entry("_maximum", _.maximum(field)))
-  }
-
-  private def count_entry(
-    props: Properties.T,
-    key: String,
-    field: ML_Statistics.Field
-  ): Option[JSON.Object.Entry] =
-    field.unapply(props).map(count => key -> count.toLong)
-
-  def gc_running_entry(props: Properties.T): Option[JSON.Object.Entry] =
-    ML_Statistics.memory_status(props).gc_status.map((phase, progress) =>
-      "ml_gc_running" -> JSON_Object.flatten(proper_string(phase).map("phase" -> _),
-        Some("percent_done" -> (progress * 100).round)))
-
-  def ml_stats_json(statistics: List[Properties.T]): JSON.Object.T = {
-    val ml = ML_Statistics(statistics)
-    val after_gc = ML_Statistics(statistics.filter(ml_heap_collected))
-    val latest = statistics.last
-    JSON_Object.flatten(List(
-      Some("samples" -> statistics.length.toLong),
-      Some("duration_ms" -> Time.seconds(ml.duration).ms)) :::
-      space_average_maximum(after_gc, "ml_heap_used_after_gc", ML_Heap_Used) :::
-      space_average_maximum(ml, "ml_heap", ML_Statistics.Heap_Size) :::
-      space_average_maximum(ml, "ml_code", ML_Statistics.Program_Code) :::
-      space_average_maximum(ml, "ml_stack", ML_Statistics.Program_Stack) :::
-      List(count_entry(latest, "tasks_running", ML_Statistics.Tasks_Running),
-        count_entry(latest, "tasks_total", ML_Statistics.Tasks_Total),
-        count_entry(latest, "workers_active", ML_Statistics.Workers_Active),
-        count_entry(latest, "workers_total", ML_Statistics.Workers_Total),
-        count_entry(latest, "ml_threads", ML_Statistics.Threads_ML),
-        gc_running_entry(latest)))
-  }
-
-  def java_heap_collected(props: Properties.T): Boolean =
-    ML_Statistics.Java_Heap_Size_Major.unapply(props).exists(_ > 0)
-
-  def java_heap(props: Properties.T, field: ML_Statistics.Field): Option[Double] =
-    if (java_heap_collected(props)) field.unapply(props) else None
-
-  def jvm_stats_json(): JSON.Object.T = {
-    val props = ML_Statistics.jvm_statistics()
-    JSON_Object.flatten(
-      space_entry("java_heap_used_after_gc", java_heap(props, ML_Statistics.Java_Heap_Used_Major)),
-      space_entry("java_heap", java_heap(props, ML_Statistics.Java_Heap_Size_Major)),
-      count_entry(props, "java_workers_active", ML_Statistics.Java_Workers_Active),
-      count_entry(props, "java_workers_total", ML_Statistics.Java_Workers_Total),
-      count_entry(props, "java_threads_total", ML_Statistics.Java_Threads_Total))
-  }
-
   sealed case class Selection(
     session: PIDE_AI_Session,
     thys: Option[List[Document.Node.Name]])
@@ -180,7 +107,9 @@ sealed case class PIDE_AI_Session_State(
     JSON_Object.if_proper(show.statistics, {
       val statistics = session.recent_runtime_statistics()
       if (statistics.isEmpty) JSON_Object("note" -> "no ML statistics reported yet")
-      else PIDE_AI_Session_State.ml_stats_json(statistics)
+      else PIDE_AI_Statistics.ml_statistics_json(statistics,
+        PIDE_AI_Statistics.last_ml_statistics(statistics,
+          PIDE_AI_Statistics.rate_samples(session.session_options)))
     })
   }
 }

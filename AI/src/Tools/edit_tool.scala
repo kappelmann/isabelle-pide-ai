@@ -84,8 +84,8 @@ object Edit_Tool {
         request.visible.hide_others,
         // avoid disk <--> PIDE disagreement
         new Unstoppable_Progress(progress))
-      session.await_stable(change, progress)
       session.resources.load_missing(session, List(node_name), progress)
+      session.await_stable(change, progress)
       if (changed) edited_lines else Nil
     }
   }

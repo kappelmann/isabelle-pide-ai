@@ -10,7 +10,7 @@ Paths are relative to a working directory (MCP: dir at connection, CLI: CWD).
 ## Sessions
 - Sessions may already be running.
 - Each has its own base session, directories, options, and state.
-- A session has a limited number of worker threads. Commands may be unprocessed only because all workers are busy, e.g. with commands in other theories: check get_session_state.
+- Commands and tool calls may be unresponsive as a session's limited threads are busy (e.g. with commands in other theories) or due to GC. Check get_session_state with show_statistics.
 - Prefer unloading a stuck theory over session restart.
 
 ## Edits and synchronisation

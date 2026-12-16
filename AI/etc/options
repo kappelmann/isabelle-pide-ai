@@ -56,6 +56,12 @@ option pide_ai_progress_delay : real = 5 for pide_ai
 option pide_ai_session_statistics_limit : int = 200 for pide_ai
   -- "maximum number of buffered runtime statistics samples per session"
 
+option pide_ai_statistics_rate_samples : int = 5 for pide_ai
+  -- "number of runtime statistics samples for CPU and GC rates"
+
+option pide_ai_java_statistics_delay : real = 0.5 for pide_ai
+  -- "delay between Java runtime statistics samples (seconds)"
+
 
 section "Services"
 

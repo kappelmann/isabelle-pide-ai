@@ -77,6 +77,7 @@ object Get_Session_State_Tool {
   def state(
     selections: List[PIDE_AI_Session_State.Selection],
     request: Request,
+    java_statistics: List[Properties.T],
     progress: PIDE_AI_Progress,
     cwd: Option[Path]
   ): JSON.Object.T = {
@@ -101,7 +102,8 @@ object Get_Session_State_Tool {
     }
     JSON.optional("timed_out" -> Option.when(timed_out)(true)) ++
     sessions_json(initial_thys)(states) ++
-    JSON_Object.if_proper(request.show.statistics, PIDE_AI_Session_State.jvm_stats_json())
+    JSON_Object.if_proper(request.show.statistics,
+      PIDE_AI_Statistics.java_statistics_json(ML_Statistics(java_statistics)))
   }
 }
 
@@ -150,7 +152,7 @@ with PIDE_AI_Tool.Read_Only {
           thys
         }))
       Get_Session_State_Tool.state(selections, Get_Session_State_Tool.Request.from_json(args),
-        progress, context.cwd)
+        server.recent_java_statistics(), progress, context.cwd)
     }
 }
 

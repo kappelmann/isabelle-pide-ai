@@ -409,7 +409,7 @@ object PIDE_AI_Document_Command {
         }
 
       JSON_Object.flatten(
-        Some("total_timing_ms" -> states.map(_.timing_ms).sum) ::
+        Some("total_timing_ms" -> states.iterator.map(_.timing_ms).sum) ::
         summary_entry(cmds_key(PIDE_AI_Command_Status.running.name), running.length)(
           running_json(running, doc, show.snippet_lines, long_running_threshold)) ::
         Option.when(show.terminated_slow) {
@@ -422,7 +422,7 @@ object PIDE_AI_Document_Command {
         PIDE_AI_Command_Status.values.toList.filter(PIDE_AI_Command_Status.problematic)
           .map(status => items_entry(cmds_key(status.name), status_counts(status),
             status.message_kind)) :::
-        items_entry(Markup.BAD, states.map(_.bad.length).sum, None) ::
+        items_entry(Markup.BAD, states.iterator.map(_.bad.length).sum, None) ::
         show.message_kinds.map(kind =>
           items_entry(PIDE_AI_Message.Messages.key(kind), message_counts(kind), None)) :::
         List(PIDE_AI_Command_Status.unprocessed, PIDE_AI_Command_Status.finished).map(status =>
