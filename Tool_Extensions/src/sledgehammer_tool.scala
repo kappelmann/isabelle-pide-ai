@@ -30,13 +30,16 @@ class Sledgehammer_Tool extends PIDE_AI_Tool("sledgehammer") with PIDE_AI_Tool.R
     JSON_Schema.Format.bool, true)
   val proofs_limit_arg = JSON_Schema.Arg.default(
     "proofs_limit", "Distinct proofs to be found.", JSON_Schema.Format.int(minimum = Some(1)), 1)
+  val timeout_option = "pide_ai_sledgehammer_timeout"
   val timeout_arg = JSON_Schema.Arg.optional("timeout_ms",
-    "After sync, before cancellation.", PIDE_AI_Tool_Schema.ms_format(1))
+    s"Max. wait after sync. 0 = no limit. Default: $timeout_option.",
+    PIDE_AI_Tool_Schema.ms_format(0))
 
   def input_schema: JSON.Object.T = JSON_Schema.object_schema(
     List(PIDE_AI_Tool_Schema.running_session_arg, PIDE_AI_Tool_Schema.node_arg,
       line_arg, line_prefix_arg, provers_arg, isar_proofs_arg, try0_arg,
-      proofs_limit_arg, timeout_arg, PIDE_AI_Tool_Schema.disk_sync_arg))
+      proofs_limit_arg, timeout_arg, PIDE_AI_Tool_Schema.disk_sync_arg,
+      PIDE_AI_Tool_Schema.await_stable_timeout_arg))
 
   private def caret_offset(
     source: String,
@@ -65,9 +68,11 @@ class Sledgehammer_Tool extends PIDE_AI_Tool("sledgehammer") with PIDE_AI_Tool.R
       val cwd = context.cwd
       val session = PIDE_AI_Tool_Util.running_session_param(server.sessions, args)
       val node_name = PIDE_AI_Tool_Util.node_param(session, args, cwd)
-      val snapshot =
+      val snapshot = PIDE_AI_Tool_Util.await_stable_timeout_error(None) {
         PIDE_AI_Tool_Util.sync_load_missing_stable_node_snapshot(session, node_name,
-          PIDE_AI_Tool_Schema.disk_sync_arg.get(args), progress, cwd)
+          PIDE_AI_Tool_Schema.disk_sync_arg.get(args),
+          PIDE_AI_Tool_Util.await_stable_timeout_param(session, args), progress, cwd)
+      }
       val line = line_arg.get(args)
       val editor_context = PIDE_AI_Editor.Context(node_name,
         caret_offset(snapshot.node.source, line,
@@ -78,8 +83,10 @@ class Sledgehammer_Tool extends PIDE_AI_Tool("sledgehammer") with PIDE_AI_Tool.R
         Value.Boolean(isar_proofs_arg.get(args)), Value.Boolean(try0_arg.get(args)))
       val proofs_limit = proofs_limit_arg.get(args)
       val unicode_symbols = session.resources.unicode_symbols
+      val timeout = Some(timeout_arg.get(args)
+        .getOrElse(session.session_options.seconds(timeout_option))).filter(_ > Time.zero)
       val result = new PIDE_AI_Query(session, editor_context, "sledgehammer", progress, cwd)
-        .run(query_args, timeout_arg.get(args),
+        .run(query_args, timeout,
           stop = output => proofs(output, unicode_symbols).length >= proofs_limit)
       result.json(PIDE_AI_Message.Kind.values.toList, unicode_symbols, cwd) ++
       JSON.optional("proofs" -> proper_list(proofs(result.output, unicode_symbols)))

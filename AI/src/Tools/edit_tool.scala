@@ -33,7 +33,7 @@ object Edit_Tool {
     node_name: Document.Node.Name,
     request: Request,
     progress: PIDE_AI_Progress
-  ): List[(Int, Int)] = {
+  ): (List[(Int, Int)], Document.Change) = {
     PIDE_AI_Util.check_ordered_lines(request.start_line, request.end_line)
     session.with_lock(progress) {
       val current_text = PIDE_AI_Tool_Util.sync_load_missing_nodes(session,
@@ -85,14 +85,18 @@ object Edit_Tool {
         // avoid disk <--> PIDE disagreement
         new Unstoppable_Progress(progress))
       session.resources.load_missing(session, List(node_name), progress)
-      session.await_stable(change, progress)
-      if (changed) edited_lines else Nil
+      (if (changed) edited_lines else Nil, change)
     }
   }
 
   enum Edited_Lines { case none, each, bounding_box }
 
   val base_description = "Edit matching text in a given range."
+
+  def not_yet_applied_message(edited_lines: List[(Int, Int)]): String =
+    "Edit" + if_proper(edited_lines,
+      " of lines " + commas(edited_lines.map(PIDE_AI_Util.line_range))) +
+    " submitted but not yet applied"
 
   val mode_arg = JSON_Schema.Arg.default("mode", "",
     JSON_Schema.Format.enumeration(Mode.values), Mode.replace)
@@ -119,7 +123,7 @@ object Edit_Tool {
     args: JSON.Object.T,
     sync: PIDE_AI_Tool_Util.Sync,
     progress: PIDE_AI_Progress
-  ): (List[(Int, Int)], JSON.Object.T) = {
+  ): (List[(Int, Int)], JSON.Object.T, Document.Change) = {
     def pide_text(arg: JSON_Schema.Arg[String]): String =
       session.resources.pide_text(node_name.path, Line.normalize(arg.get(args)))
     val request = Request(mode_arg.get(args), pide_text(text_arg),
@@ -127,7 +131,7 @@ object Edit_Tool {
       PIDE_AI_Tool_Schema.opt_end_line_arg.get(args), pide_text(old_text_arg),
       edit_all_arg.get(args), PIDE_AI_Tool_Schema.visible_arg.get(args), sync)
     val show_edited_lines = show_edited_lines_arg.get(args)
-    val edited_lines = load_edit(session, node_name, request, progress)
+    val (edited_lines, change) = load_edit(session, node_name, request, progress)
     val shown_lines = show_edited_lines match {
       case Edited_Lines.none => None
       case Edited_Lines.bounding_box => PIDE_AI_Util.line_ranges_span(edited_lines)
@@ -137,7 +141,7 @@ object Edit_Tool {
     val json = JSON_Object("edits" -> edited_lines.length) ++
       JSON.optional("edited_lines" -> shown_lines) ++ JSON_Object.if_proper(edited_lines.isEmpty,
         JSON_Object("note" -> "The edit left the text unchanged."))
-    (edited_lines, json)
+    (edited_lines, json, change)
   }
 }
 
@@ -147,7 +151,8 @@ class Edit_Tool extends PIDE_AI_Tool("edit") with PIDE_AI_Tool.Destructive {
     PIDE_AI_Tool_Schema.implicit_load_files
 
   def input_schema: JSON.Object.T =
-    JSON_Schema.object_schema(Edit_Tool.edit_args :+ PIDE_AI_Tool_Schema.node_disk_sync_arg)
+    JSON_Schema.object_schema(Edit_Tool.edit_args :::
+      List(PIDE_AI_Tool_Schema.node_disk_sync_arg, PIDE_AI_Tool_Schema.await_stable_timeout_arg))
 
   def handle(
     server: PIDE_AI_Server,
@@ -158,8 +163,15 @@ class Edit_Tool extends PIDE_AI_Tool("edit") with PIDE_AI_Tool.Destructive {
     PIDE_AI_Tool_Result.result {
       val session = PIDE_AI_Tool_Util.running_session_param(server.sessions, args)
       val node_name = PIDE_AI_Tool_Util.node_param(session, args, context.cwd)
-      Edit_Tool.load_edit_json(session, node_name, args,
-        PIDE_AI_Tool_Schema.node_disk_sync_arg.get(args), progress)._2
+      val (edited_lines, json, change) = Edit_Tool.load_edit_json(session, node_name, args,
+        PIDE_AI_Tool_Schema.node_disk_sync_arg.get(args), progress)
+      PIDE_AI_Tool_Util.await_stable_timeout_error(
+        Some(Edit_Tool.not_yet_applied_message(edited_lines))
+      ) {
+        session.await_stable(change, PIDE_AI_Tool_Util.await_stable_timeout_param(session, args),
+          progress)
+      }
+      json
     }
 }
 

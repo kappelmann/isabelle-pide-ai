@@ -1,0 +1,6 @@
+(* :mode=isabelle-options: *)
+
+section "PIDE AI Tool Extensions"
+
+option pide_ai_sledgehammer_timeout : real = 30 for pide_ai
+  -- "timeout for sledgehammer queries (seconds, 0 = disabled)"
