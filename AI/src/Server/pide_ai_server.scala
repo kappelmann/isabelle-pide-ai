@@ -6,6 +6,13 @@ package isabelle.pide.ai
 
 import isabelle._
 
+import scala.collection.immutable.Queue
+
+object PIDE_AI_Server {
+  def java_statistics_delay(options: Options): Time =
+    options.seconds("pide_ai_java_statistics_delay")
+}
+
 class PIDE_AI_Server(
   options: Options,
   val log: Logger,
@@ -30,6 +37,22 @@ class PIDE_AI_Server(
       info <- client_infos if connector.protocols.contains(info.protocol.id)
       note <- info.access_note(connector)
     } yield note).mkString(" "))
+
+  private val java_statistics = Synchronized[Queue[Properties.T]](Queue.empty)
+  def recent_java_statistics(): List[Properties.T] = java_statistics.value.toList
+
+  private val java_statistics_consumer = {
+    val limit = PIDE_AI_Statistics.rate_samples(options)
+    Consumer_Thread.fork_bulk[Unit]("pide_ai_java_statistics", daemon = true, log = log,
+      timeout = Some(PIDE_AI_Server.java_statistics_delay(options)),
+      consume = { _ =>
+        PIDE_AI_Util.log_failure(log, "Java statistics sample failed", Exn.capture {
+          val props = PIDE_AI_Statistics.java_statistics()
+          java_statistics.change(PIDE_AI_Statistics.append(_, props, limit))
+        })
+        (Nil, true)
+      })
+  }
 
   val scope = new Task_Scope[Task[?]]
   def stop(): Unit = scope.stop()
@@ -69,6 +92,7 @@ class PIDE_AI_Server(
 
   def shutdown(): Unit =
     PIDE_AI_Util.release_combined(List(
+      Exn.capture { java_statistics_consumer.shutdown() },
       Exn.capture { scope.stop() },
       Exn.capture { scope.join() },
       Exn.capture { log("Stopping PIDE sessions...") },

@@ -31,8 +31,8 @@ class Read_Tool extends PIDE_AI_Tool("read") {
       val nodes = List(node_name -> visible.visible_lines(List((start_line, opt_end_line))))
       val (sources, change) = PIDE_AI_Tool_Util.sync_load_missing_nodes(session, nodes,
         PIDE_AI_Tool_Schema.node_disk_sync_arg.get(args), visible.hide_others, progress)
-      session.await_stable(change, progress)
       session.resources.load_missing(session, List(node_name), progress)
+      session.await_stable(change, progress)
       val doc = Line.Document(sources(node_name))
       val (_, end_line) = PIDE_AI_Util.check_lines(start_line, opt_end_line, doc.lines.length)
       PIDE_AI_Util.numbered_lines_range(doc, start_line, end_line)

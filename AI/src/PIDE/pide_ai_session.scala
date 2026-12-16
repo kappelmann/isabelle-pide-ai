@@ -148,13 +148,8 @@ class PIDE_AI_Session private(
 
   private val statistics = Synchronized[Queue[Properties.T]](Queue.empty)
   private val statistics_consumer = Session.Consumer[Session.Runtime_Statistics](this.class_name) {
-    case Session.Runtime_Statistics(props) => statistics.change { statistics =>
-      val statistics1 = statistics.appended(props)
-      if (statistics1.length > PIDE_AI_Session.statistics_limit(session_options)) {
-        statistics1.dequeue._2
-      }
-      else statistics1
-    }
+    case Session.Runtime_Statistics(props) => statistics.change(
+      PIDE_AI_Statistics.append(_, props, PIDE_AI_Session.statistics_limit(session_options)))
   }
   runtime_statistics += statistics_consumer
 

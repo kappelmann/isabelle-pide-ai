@@ -10,6 +10,7 @@ sources = \
   src/General/lifecycle_hooks.scala \
   src/General/pide_ai_file_watcher.scala \
   src/General/pide_ai_registry.scala \
+  src/General/pide_ai_statistics.scala \
   src/General/pide_ai_util.scala \
   src/General/progress.scala \
   src/General/result.scala \

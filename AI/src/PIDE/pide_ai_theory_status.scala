@@ -117,7 +117,7 @@ sealed case class PIDE_AI_Theory_Status(
 ) {
   def timing_ms: Long = {
     val now = Date.now()
-    finished_ms + running_timings.map(_.sum(now).ms).sum
+    finished_ms + running_timings.iterator.map(_.sum(now).ms).sum
   }
 
   def is_ok: Boolean = overall_status == Document_Status.Overall_Status.ok
