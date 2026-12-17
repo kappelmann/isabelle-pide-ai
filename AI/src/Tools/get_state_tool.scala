@@ -13,6 +13,8 @@ object Get_State_Tool {
     options.real("pide_ai_get_state_wait_ratio")
   val progress_delay_option: String = "pide_ai_get_state_progress_delay"
   def progress_delay(options: Options): Time = options.seconds(progress_delay_option)
+  val query_goals_timeout_option: String = "pide_ai_query_goals_timeout"
+  def query_goals_timeout(options: Options): Time = options.seconds(query_goals_timeout_option)
 
   enum Summary { case warnings, terminated_slow }
 
@@ -75,13 +77,16 @@ object Get_State_Tool {
       "timeout_ms", s"Max. wait. $subtracted time gets subtracted.",
       PIDE_AI_Tool_Schema.ms_format(0), default)
     val progress_delay_arg = PIDE_AI_Tool_Schema.progress_delay_arg(progress_delay_option)
+    val query_goals_timeout_arg = JSON_Schema.Arg.optional("query_goals_timeout_ms",
+      s"Max. wait. 0 = no limit. Default: $query_goals_timeout_option.",
+      PIDE_AI_Tool_Schema.ms_format(0))
 
     def args(timeout_arg: JSON_Schema.Arg[Time]): List[JSON_Schema.Arg[?]] =
       List(summary_arg, PIDE_AI_Tool_Schema.long_running_arg, summary_problematic_limit_arg,
         snippet_lines_arg, details_arg, details_problematic_limit_arg,
         details_unproblematic_limit_arg, show_thy_arg, show_ancestor_thys_arg,
         show_descendant_thys_arg, show_other_cmds_running_arg, timeout_arg,
-        PIDE_AI_Tool_Schema.stop_on_arg, progress_delay_arg,
+        PIDE_AI_Tool_Schema.stop_on_arg, progress_delay_arg, query_goals_timeout_arg,
         PIDE_AI_Tool_Schema.disk_sync_arg)
 
     def from_json(args: JSON.Object.T, timeout_arg: JSON_Schema.Arg[Time]): Request = {
@@ -97,7 +102,7 @@ object Get_State_Tool {
         show_ancestor_thys_arg.get(args), show_descendant_thys_arg.get(args),
         show_other_cmds_running_arg.get(args), timeout_arg.get(args),
         PIDE_AI_Tool_Schema.stop_on_arg.get(args), progress_delay_arg.get(args),
-        PIDE_AI_Tool_Schema.disk_sync_arg.get(args))
+        query_goals_timeout_arg.get(args), PIDE_AI_Tool_Schema.disk_sync_arg.get(args))
     }
   }
 
@@ -111,6 +116,7 @@ object Get_State_Tool {
     timeout: Time,
     stop_on: PIDE_AI_Tool_Util.Stop_On,
     progress_delay: Option[Time],
+    query_goals_timeout: Option[Time],
     sync: PIDE_AI_Tool_Util.Sync)
 
   def sync_load_state(
@@ -136,10 +142,13 @@ object Get_State_Tool {
     def json(
       snapshot: Document.Snapshot,
       states: List[PIDE_AI_Document_Command.State],
+      returned: List[PIDE_AI_Document_Command.State],
       edited: Int,
-      timed_out: Boolean
+      timed_out: Boolean,
+      goals_timed_out: Option[Time],
+      goals_changed: Boolean
     ): JSON.Object.T = {
-      val states_json = PIDE_AI_Document_Command.States.json(states, request.show,
+      val states_json = PIDE_AI_Document_Command.States.json(states, returned, request.show,
         Line.Document(snapshot.node.source), long_running_threshold, resources.unicode_symbols, cwd)
       val unterminated = states.exists(!_.command_status.is_terminated)
       lazy val view = session.node_cache.view(session.snapshot())
@@ -176,9 +185,14 @@ object Get_State_Tool {
           PIDE_AI_Document_Command.nodes_running_json(resources, selections, 1,
             long_running_threshold, cwd)
         }
+      val note = goals_timed_out.map(timeout =>
+        "Goal query timed out after " + timeout.ms + " ms. Some goals are missing.").toList :::
+        Option.when(goals_changed)(
+          "Some goals may be outdated due to command re-processing.").toList
       states_json ++ JSON_Object.flatten(Option.when(edited > 0)(
         PIDE_AI_Document_Command.States.cmds_key("edited_omitted") -> edited),
         Option.when(timed_out)("timed_out" -> true),
+        Option.when(note.nonEmpty)("note" -> note.mkString(" ")),
         Option.when(blocked.nonEmpty)("blocked_by" -> JSON_Object(blocked.map((name, header) =>
           resources.print_node_name(name, cwd) ->
             header.errors.map(_.text(resources.unicode_symbols, cwd))))),
@@ -189,19 +203,40 @@ object Get_State_Tool {
           other_cmds_running_key -> other_cmds_running))
     }
 
-    if (request.timeout.is_zero)
-      json(snapshot0, PIDE_AI_Document_Command.States(snapshot0, selection).toList, 0, false)
-    else {
-      val (snapshot, states, edited, timed_out) = PIDE_AI_Document_Command.await_states(session,
-        snapshot0, selection,
+    val (snapshot, states, edited, timed_out) =
+      if (request.timeout.is_zero)
+        (snapshot0, PIDE_AI_Document_Command.States(snapshot0, selection).toList, 0, false)
+      else PIDE_AI_Document_Command.await_states(session, snapshot0, selection,
         (snapshot, statuses) => request.stop_on.stop(statuses) ||
           PIDE_AI_Nodes.blocked_by(resources, snapshot.switch(node_name)).nonEmpty,
         Some((request.timeout - (Time.now() - start)) max Time.zero),
         delay(session.session_options), wait_ratio(session.session_options),
-        (snapshot, states) => json(snapshot, states.toList, 0, false),
+        (snapshot, states) => json(snapshot, states,
+          PIDE_AI_Document_Command.States.returned(states, request.show), 0, false, None, false),
         request.progress_delay.getOrElse(progress_delay(session.session_options)),
         progress)
-      json(snapshot, states.toList, edited, timed_out)
+    val returned = PIDE_AI_Document_Command.States.returned(states, request.show)
+    val queried = returned.collect { case state if state.command_status.is_terminated => state.cmd }
+    if (!request.show.details(PIDE_AI_Document_Command.State.Detail.goals) ||
+      session.session_options.bool("show_states") ||
+      !resources.is_loaded_dynamic_thy(snapshot.version.nodes, node_name) || queried.isEmpty)
+      json(snapshot, states, returned, edited, timed_out, None, false)
+    else {
+      val goals_timeout = Some(request.query_goals_timeout.getOrElse(
+        query_goals_timeout(session.session_options))).filter(_ > Time.zero)
+      val (stop_reason, results) = new PIDE_AI_Queries(session,
+        queried.map(PIDE_AI_Queries.Query(_, "print_state", Nil)), new Silent_Progress(progress),
+        cwd).run(goals_timeout)
+      val query_messages =
+        results.map(result => result.query.command -> result.output.messages).toMap
+      def add_query_messages(state: PIDE_AI_Document_Command.State) =
+        query_messages.get(state.cmd).fold(state)(state.add_messages)
+      val before = snapshot.state.the_assignment(snapshot.version)
+      val current_snapshot = session.snapshot()
+      val current = current_snapshot.state.the_assignment(current_snapshot.version)
+      json(snapshot, states.map(add_query_messages), returned.map(add_query_messages), edited,
+        timed_out, goals_timeout.filter(_ => stop_reason == PIDE_AI_Queries.Stop_Reason.timeout),
+        queried.exists(cmd => before.get(cmd.id).headOption != current.get(cmd.id).headOption))
     }
   }
 }

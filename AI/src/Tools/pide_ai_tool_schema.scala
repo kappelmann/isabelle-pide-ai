@@ -39,7 +39,8 @@ object PIDE_AI_Tool_Schema {
   val node_disk_sync_arg = disk_sync_values_arg(
     PIDE_AI_Tool_Util.Sync.values.filterNot(_ == PIDE_AI_Tool_Util.Sync.node_and_ancestors))
   val visible_arg = JSON_Schema.Arg.default("visible",
-    "Visible commands run auto-tools (e.g. quickcheck; expensive!), but don't affect processing.",
+    "Visible commands run auto-tools (e.g. quickcheck; expensive!) if enabled, " +
+    "but don't affect processing.",
     JSON_Schema.Format.enumeration(PIDE_AI_Tool_Util.Visible.values),
     PIDE_AI_Tool_Util.Visible.none)
 

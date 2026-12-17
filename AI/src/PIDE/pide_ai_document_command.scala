@@ -185,6 +185,9 @@ object PIDE_AI_Document_Command {
         case PIDE_AI_Command_Status.failed => range_command_status.is_failed
         case _ => true
       }
+    def add_messages(elems: List[XML.Elem]): State =
+      copy(messages = messages ::: elems.flatMap(elem => PIDE_AI_Message.Kind.of(elem).map(kind =>
+        PIDE_AI_Message(kind, elem, List(range), snapshot, Some(cmd)))))
     lazy val timing_ms: Long = command_status.timings.sum(Date.now()).ms
     def is_long_running(long_running_threshold: Time): Boolean =
       timing_ms >= long_running_threshold.ms
@@ -284,7 +287,33 @@ object PIDE_AI_Document_Command {
       snippet_lines: Int,
       details: Set[State.Detail],
       problematic_limit: Option[Int],
-      unproblematic_limit: Option[Int])
+      unproblematic_limit: Option[Int]
+    ) {
+      def reported_statuses(state: State): List[PIDE_AI_Command_Status] =
+        state.status.filter(_.message_kind.forall(message_kinds.contains))
+      def reported_messages(state: State): List[PIDE_AI_Message] =
+        message_kinds.flatMap(state.messages_of)
+      def is_problematic(state: State): Boolean =
+        reported_statuses(state).exists(PIDE_AI_Command_Status.problematic) || state.bad.nonEmpty ||
+        reported_messages(state).exists(msg => PIDE_AI_Message.Kind.problematic(msg.kind))
+    }
+
+    def returned(states: List[State], show: Show): List[State] =
+      if (show.details.isEmpty) Nil
+      else {
+        var problematic = 0
+        var unproblematic = 0
+        states.filter { state =>
+          if (show.is_problematic(state)) {
+            problematic += 1
+            show.problematic_limit.forall(problematic <= _)
+          }
+          else {
+            unproblematic += 1
+            show.unproblematic_limit.forall(unproblematic <= _)
+          }
+        }
+      }
 
     def counted_summary(count: Int)(summary: => JSON.Object.T): Option[JSON.Object.T] =
       Option.when(count > 0)(JSON_Object("count" -> count) ++ summary)
@@ -336,28 +365,24 @@ object PIDE_AI_Document_Command {
 
     def json(
       states: List[State],
+      returned: List[State],
       show: Show,
       doc: Line.Document,
       long_running_threshold: Time,
       unicode_symbols: Boolean,
       cwd: Option[Path]
     ): JSON.Object.T = {
-      def reported_statuses(state: State): List[PIDE_AI_Command_Status] =
-        state.status.filter(_.message_kind.forall(show.message_kinds.contains))
-      def reported_messages(state: State): List[PIDE_AI_Message] =
-        show.message_kinds.flatMap(state.messages_of)
-
-      val status_counts = states.flatMap(reported_statuses).groupMapReduce(identity)(_ => 1)(_ + _)
-        .withDefaultValue(0)
-      val message_counts = states.flatMap(reported_messages).groupMapReduce(_.kind)(_ => 1)(_ + _)
-        .withDefaultValue(0)
+      val status_counts = states.flatMap(show.reported_statuses)
+        .groupMapReduce(identity)(_ => 1)(_ + _).withDefaultValue(0)
+      val message_counts = states.flatMap(show.reported_messages)
+        .groupMapReduce(_.kind)(_ => 1)(_ + _).withDefaultValue(0)
       val running = states.filter(_.status.contains(PIDE_AI_Command_Status.running))
       val terminated = states.count(_.command_status.is_terminated)
 
       val items = {
         val all = states.iterator.flatMap { state =>
           lazy val item = state_item_json(state, doc, show.snippet_lines, long_running_threshold)
-          val status_items = reported_statuses(state).filter(status =>
+          val status_items = show.reported_statuses(state).filter(status =>
             PIDE_AI_Command_Status.problematic(status) &&
             status.message_kind.forall(state.messages_of(_).isEmpty))
             .map(status => cmds_key(status.name) -> item)
@@ -365,7 +390,7 @@ object PIDE_AI_Document_Command {
             message_item_json(List(info.range),
               PIDE_AI_Util.formatted_content(info.info.body, unicode_symbols), doc,
               show.snippet_lines))
-          val message_items = reported_messages(state).map(msg =>
+          val message_items = show.reported_messages(state).map(msg =>
             PIDE_AI_Message.Messages.key(msg.kind) ->
               message_item_json(msg.ranges, msg.text(unicode_symbols, cwd), doc,
                 show.snippet_lines))
@@ -387,26 +412,6 @@ object PIDE_AI_Document_Command {
         summary_entry(key, count)(JSON.optional(
           without.fold("items")(kind => "without_" + PIDE_AI_Message.Messages.key(kind)) ->
             proper_list(items.getOrElse(key, Nil))))
-
-      val returned = if (show.details.isEmpty) Nil
-        else {
-          def is_problematic(state: State): Boolean =
-            reported_statuses(state).exists(PIDE_AI_Command_Status.problematic) ||
-            state.bad.nonEmpty ||
-            reported_messages(state).exists(msg => PIDE_AI_Message.Kind.problematic(msg.kind))
-          var problematic = 0
-          var unproblematic = 0
-          states.filter { state =>
-            if (is_problematic(state)) {
-              problematic += 1
-              show.problematic_limit.forall(problematic <= _)
-            }
-            else {
-              unproblematic += 1
-              show.unproblematic_limit.forall(unproblematic <= _)
-            }
-          }
-        }
 
       JSON_Object.flatten(
         Some("total_timing_ms" -> states.iterator.map(_.timing_ms).sum) ::
@@ -537,13 +542,13 @@ object PIDE_AI_Document_Command {
     timeout: Option[Time],
     delay: Time,
     wait_ratio: Double,
-    message: (Document.Snapshot, Iterator[State]) => JSON.T,
+    message: (Document.Snapshot, List[State]) => JSON.T,
     progress_delay: Time,
     progress: PIDE_AI_Progress
-  ): (Document.Snapshot, Iterator[State], Int, Boolean) = {
-    def node_states(snapshot1: Document.Snapshot): (Document.Snapshot, Iterator[State]) = {
+  ): (Document.Snapshot, List[State], Int, Boolean) = {
+    def node_states(snapshot1: Document.Snapshot): (Document.Snapshot, List[State]) = {
       val node_snapshot = session.switch(snapshot1, snapshot.node_name)
-      (node_snapshot, States(node_snapshot, selection))
+      (node_snapshot, States(node_snapshot, selection).toList)
     }
     val commands = selection.parts.map(_._1).filterNot(is_ignorable_for_good(snapshot, _))
     val (snapshot1, _, removed, timed_out) = await(session, commands, stop, timeout, delay,

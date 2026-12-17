@@ -35,7 +35,7 @@ sources = \
   src/PIDE/pide_ai_node_cache.scala \
   src/PIDE/pide_ai_nodes.scala \
   src/PIDE/pide_ai_origin.scala \
-  src/PIDE/pide_ai_query.scala \
+  src/PIDE/pide_ai_queries.scala \
   src/PIDE/pide_ai_resources.scala \
   src/PIDE/pide_ai_session.scala \
   src/PIDE/pide_ai_session_spec.scala \
