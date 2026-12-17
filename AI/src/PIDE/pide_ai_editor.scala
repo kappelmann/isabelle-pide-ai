@@ -6,12 +6,8 @@ package isabelle.pide.ai
 
 import isabelle._
 
-object PIDE_AI_Editor {
-  sealed case class Context(node_name: Document.Node.Name, offset: Text.Offset)
-}
-
 class PIDE_AI_Editor(val session: PIDE_AI_Session, progress: PIDE_AI_Progress) extends Editor {
-  type Context = PIDE_AI_Editor.Context
+  type Context = Command
   type Session = PIDE_AI_Session
 
   def flush(): Unit = ()
@@ -25,16 +21,23 @@ class PIDE_AI_Editor(val session: PIDE_AI_Session, progress: PIDE_AI_Progress) e
   def current_node_snapshot(context: Context): Option[Document.Snapshot] =
     try { Some(node_snapshot(context.node_name)) } catch { case ERROR(_) => None }
   def current_command(context: Context, snapshot: Document.Snapshot): Option[Command] =
-    snapshot.current_command(context.node_name, context.offset)
+    Option.when(PIDE_AI_Document_Command.snapshot_contains(snapshot, context))(context)
 
   def output_state(): Boolean = session.session_options.bool("editor_output_state")
 
   def node_overlays(name: Document.Node.Name): Document.Node.Overlays =
     session.tip_version(progress).nodes(name).perspective.overlays
+  private val overlays =
+    Synchronized(List.empty[(Document.Node.Name, Document.Node.Overlays => Document.Node.Overlays)])
   def insert_overlay(command: Command, fn: String, args: List[String]): Unit =
-    session.insert_overlay(command, fn, args, progress)
+    overlays.change(session.insert_overlay_edit(command, fn, args) :: _)
   def remove_overlay(command: Command, fn: String, args: List[String]): Unit =
-    session.remove_overlay(command, fn, args, new Unstoppable_Progress(progress))
+    overlays.change(session.remove_overlay_edit(command, fn, args) :: _)
+  def flush_overlays(): Future[Unit] = {
+    val edits = overlays.change_result(edits => (edits.reverse, Nil))
+    if (edits.isEmpty) Future.value(())
+    else session.edit_overlays(edits, new Unstoppable_Progress(progress))
+  }
 
   def hyperlink_command(
     snapshot: Document.Snapshot,

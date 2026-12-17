@@ -4,6 +4,8 @@ PIDE AI NEWS -- history of user-relevant changes
 New in this PIDE AI version
 ---------------------------
 
+* `show_states` is no longer enabled by default to reduce memory and computational overhead. `get_state` queries goals on demand if `show_states=false`. Auto tools are disabled if `show_states=false` to reduce query overhead, but auto-tool options remain overridable. The old behaviour can be restored by enabling `show_states`. INCOMPATIBILITY.
+    Also available on branch `Isabelle2026`.
 * Tools awaiting a stable document state now support timeouts (default configurable via `pide_ai_await_stable_document_state_timeout`).
     Also available on branch `Isabelle2026`.
 * Improved `get_session_state` statistics: latest and maximum values instead of averages, more task/worker counts, CPU and GC times and ratios. Keys `tasks_*`/`workers_*` renamed to `ml_tasks_*`/`ml_workers_*`. INCOMPATIBILITY.

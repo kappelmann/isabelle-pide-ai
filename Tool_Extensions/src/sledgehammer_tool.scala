@@ -74,9 +74,9 @@ class Sledgehammer_Tool extends PIDE_AI_Tool("sledgehammer") with PIDE_AI_Tool.R
           PIDE_AI_Tool_Util.await_stable_timeout_param(session, args), progress, cwd)
       }
       val line = line_arg.get(args)
-      val editor_context = PIDE_AI_Editor.Context(node_name,
+      val command = PIDE_AI_Queries.query_command_at(session, snapshot,
         caret_offset(snapshot.node.source, line,
-          line_prefix_arg.get(args).map(session.resources.pide_text(node_name.path, _))))
+          line_prefix_arg.get(args).map(session.resources.pide_text(node_name.path, _))), cwd)
       val provers = provers_arg.get(args).getOrElse(
         session.session_options.string("sledgehammer_provers"))
       val query_args = List(provers,
@@ -85,9 +85,20 @@ class Sledgehammer_Tool extends PIDE_AI_Tool("sledgehammer") with PIDE_AI_Tool.R
       val unicode_symbols = session.resources.unicode_symbols
       val timeout = Some(timeout_arg.get(args)
         .getOrElse(session.session_options.seconds(timeout_option))).filter(_ > Time.zero)
-      val result = new PIDE_AI_Query(session, editor_context, "sledgehammer", progress, cwd)
-        .run(query_args, timeout,
-          stop = output => proofs(output, unicode_symbols).length >= proofs_limit)
+      val start = Time.now()
+      val (stop_reason, results) = new PIDE_AI_Queries(session,
+        List(PIDE_AI_Queries.Query(command, "sledgehammer", query_args)), progress, cwd)
+        .run(timeout, stop_if = _.forall((_, output) =>
+          proofs(output, unicode_symbols).length >= proofs_limit))
+      val result = results.head
+      result.status match {
+        case PIDE_AI_Queries.Query_Status.gone =>
+          error("The command of the sledgehammer query in " +
+            quote(session.resources.print_node_name(command.node_name, cwd)) + " is gone")
+        case PIDE_AI_Queries.Query_Status.error(message) => error("Query error: " + message)
+        case _ =>
+      }
+      JSON_Object("status" -> stop_reason.toString, "query_ms" -> (Time.now() - start).ms) ++
       result.json(PIDE_AI_Message.Kind.values.toList, unicode_symbols, cwd) ++
       JSON.optional("proofs" -> proper_list(proofs(result.output, unicode_symbols)))
     }

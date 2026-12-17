@@ -56,6 +56,9 @@ option pide_ai_poll_delay : real = 0.02 for pide_ai
 option pide_ai_progress_delay : real = 5 for pide_ai
   -- "delay for progress messages of potentially blocking PIDE operations (seconds)"
 
+option pide_ai_query_goals_timeout : real = 10 for pide_ai
+  -- "timeout for querying goals on demand (seconds, 0 = disabled)"
+
 option pide_ai_session_statistics_limit : int = 200 for pide_ai
   -- "maximum number of buffered runtime statistics samples per session"
 

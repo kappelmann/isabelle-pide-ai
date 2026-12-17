@@ -32,6 +32,9 @@ object PIDE_AI_Session {
   class Await_Stable_Timeout(val timeout: Time) extends Exn.User_Error(
     "Timed out after " + timeout.ms + " ms awaiting a stable document state")
 
+  val auto_tools = List("auto_methods", "auto_nitpick", "auto_quickcheck", "auto_sledgehammer",
+    "auto_solve_direct")
+
   def reporting_build_status_progress(
     progress: PIDE_AI_Progress,
     delay: Time,
@@ -85,8 +88,9 @@ object PIDE_AI_Session {
           })
         error(cat_lines(msg :: errors.map(Symbol.output(unicode_symbols, _))))
     }
-    val session_options = base_options ++ (Options.Spec.eq("show_states", "true") ::
-      Options.Spec.eq("editor_output_state", "false") :: spec.options)
+    val defaults = Options.Spec.eq("editor_output_state", "false") ::
+      (if (options.bool("show_states")) Nil else auto_tools.map(Options.Spec.eq(_, "false")))
+    val session_options = base_options ++ (defaults ::: spec.options)
     (session_options, session_background)
   }
 
@@ -255,22 +259,24 @@ class PIDE_AI_Session private(
     tip_change
   }
 
-  private def edit_overlays(
-    node_name: Document.Node.Name,
-    change: Document.Node.Overlays => Document.Node.Overlays,
-    require_theory: Boolean,
+  def edit_overlays(
+    edits: List[(Document.Node.Name, Document.Node.Overlays => Document.Node.Overlays)],
     progress: PIDE_AI_Progress
   ): Future[Unit] = {
     def edit(): Unit = {
       require_ready()
       with_lock(progress) {
         val nodes = tip_version(progress).nodes
-        val node = nodes(node_name)
-        if (resources.is_loaded_dynamic_thy(nodes, node_name))
-          update_edits(nodes, List(node_name -> PIDE_AI_Document_Model.node_perspective(node)
-            .copy(overlays = change(node.perspective.overlays))))
-        else if (require_theory)
-          error(quote(resources.print_node_name(node_name, None)) + " is not a dynamic theory")
+        update_edits(nodes, edits.groupBy(_._1).toList.flatMap { (node_name, edits) =>
+          val node = nodes(node_name)
+          val overlays = edits.foldLeft(node.perspective.overlays)((ovs, edit) => edit._2(ovs))
+          if (resources.is_loaded_dynamic_thy(nodes, node_name))
+            Some(node_name -> PIDE_AI_Document_Model.node_perspective(node)
+              .copy(overlays = overlays))
+          else if (!overlays.is_empty)
+            error(quote(resources.print_node_name(node_name, None)) + " is not a dynamic theory")
+          else None
+        })
       }
     }
     val result = Future.promise[Unit]
@@ -288,21 +294,19 @@ class PIDE_AI_Session private(
     result
   }
 
-  def insert_overlay(
+  def insert_overlay_edit(
     command: Command,
     fn: String,
-    args: List[String],
-    progress: PIDE_AI_Progress
-  ): Future[Unit] =
-    edit_overlays(command.node_name, _.insert(command, fn, args), require_theory = true, progress)
+    args: List[String]
+  ): (Document.Node.Name, Document.Node.Overlays => Document.Node.Overlays) =
+    (command.node_name, _.insert(command, fn, args))
 
-  def remove_overlay(
+  def remove_overlay_edit(
     command: Command,
     fn: String,
-    args: List[String],
-    progress: PIDE_AI_Progress
-  ): Future[Unit] =
-    edit_overlays(command.node_name, _.remove(command, fn, args), require_theory = false, progress)
+    args: List[String]
+  ): (Document.Node.Name, Document.Node.Overlays => Document.Node.Overlays) =
+    (command.node_name, _.remove(command, fn, args))
 
   def editor(progress: PIDE_AI_Progress): PIDE_AI_Editor = new PIDE_AI_Editor(this, progress)
 
