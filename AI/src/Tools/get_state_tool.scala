@@ -216,7 +216,7 @@ object Get_State_Tool {
         request.progress_delay.getOrElse(progress_delay(session.session_options)),
         progress)
     val returned = PIDE_AI_Document_Command.States.returned(states, request.show)
-    val queried = returned.collect { case state if state.command_status.is_terminated => state.cmd }
+    val queried = returned.collect { case state if state.command_status.is_finished => state.cmd }
     if (!request.show.details(PIDE_AI_Document_Command.State.Detail.goals) ||
       session.session_options.bool("show_states") ||
       !resources.is_loaded_dynamic_thy(snapshot.version.nodes, node_name) || queried.isEmpty)
@@ -234,9 +234,14 @@ object Get_State_Tool {
       val before = snapshot.state.the_assignment(snapshot.version)
       val current_snapshot = session.snapshot()
       val current = current_snapshot.state.the_assignment(current_snapshot.version)
-      json(snapshot, states.map(add_query_messages), returned.map(add_query_messages), edited,
+      def present(cmd: Command) = PIDE_AI_Document_Command.snapshot_contains(current_snapshot, cmd)
+      def update_present(states: List[PIDE_AI_Document_Command.State]) =
+        states.collect { case state if present(state.cmd) => add_query_messages(state) }
+      val updated = update_present(states)
+      json(snapshot, updated, update_present(returned), edited + states.length - updated.length,
         timed_out, goals_timeout.filter(_ => stop_reason == PIDE_AI_Queries.Stop_Reason.timeout),
-        queried.exists(cmd => before.get(cmd.id).headOption != current.get(cmd.id).headOption))
+        queried.exists(cmd => present(cmd) &&
+          before.get(cmd.id).headOption != current.get(cmd.id).headOption))
     }
   }
 }
