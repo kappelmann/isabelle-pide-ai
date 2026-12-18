@@ -11,7 +11,7 @@ class PIDE_AI_Stdio_Connector(
   protocol: PIDE_AI_Protocol,
   context: PIDE_AI_Client_Context,
   log: Logger,
-  message_log: Logger,
+  communication_log: Logger,
   on_client_closed: PIDE_AI_Client_Handler[Stdio_Connection] => Unit = _ => ()
 ) extends PIDE_AI_Connector[Stdio_Connection]("pide_ai_stdio", server, log,
     Map(protocol.id -> protocol), on_client_closed) {
@@ -21,7 +21,7 @@ class PIDE_AI_Stdio_Connector(
 
   def accept_connection(): Option[Stdio_Connection] =
     Option.when(pending.change_result(pending => (pending, false)))(
-      new Stdio_Connection(message_log))
+      new Stdio_Connection(communication_log))
 
   def connection_header(
     connection: Stdio_Connection

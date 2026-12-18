@@ -12,7 +12,7 @@ class PIDE_AI_TCP_Client_Connector(
   val address: InetAddress,
   val port: Int,
   handshake_timeout: Time,
-  message_log: Logger
+  communication_log: Logger
 ) extends PIDE_AI_Client_Connector {
   def remote: String =
     Socket_Connection.address_name(new InetSocketAddress(address, port))
@@ -23,7 +23,7 @@ class PIDE_AI_TCP_Client_Connector(
         case exn: ConnectException =>
           error(s"Cannot connect to server $remote: ${Exn.message(exn)}")
       }
-    val connection = new Socket_Connection(socket, message_log)
+    val connection = new Socket_Connection(socket, communication_log)
     try {
       connection.with_timeout(handshake_timeout,
         error(s"No answer to protocol handshake for ${quote(protocol.id)} " +

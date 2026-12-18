@@ -24,7 +24,7 @@ class PIDE_AI_TCP_Connector(
   protocols: Map[String, PIDE_AI_Protocol],
   handshake_timeout: Time,
   log: Logger,
-  message_log: Logger,
+  communication_log: Logger,
   on_client_closed: PIDE_AI_Client_Handler[Socket_Connection] => Unit = _ => ()
 ) extends PIDE_AI_Connector[Socket_Connection]("pide_ai_tcp", server, log, protocols,
     on_client_closed) {
@@ -42,7 +42,7 @@ class PIDE_AI_TCP_Connector(
 
   def accept_connection(): Option[Socket_Connection] =
     Exn.capture(socket.accept.nn) match {
-      case Exn.Res(client) => Some(new Socket_Connection(client, message_log))
+      case Exn.Res(client) => Some(new Socket_Connection(client, communication_log))
       case Exn.Exn(exn) =>
         if (accepting_connections) {
           PIDE_AI_Util.log_failure(log, s"TCP connector failure on port $port", Exn.Exn(exn))

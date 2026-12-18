@@ -21,14 +21,15 @@ object PIDE_AI {
     val progress: PIDE_AI_Progress,
     val client_context: PIDE_AI_Client_Context,
     val log: Logger,
-    val message_log: Logger
+    val communication_log: Logger
   ) {
     val address = Server.localhost
     val handshake_timeout = PIDE_AI_Protocol_Handshake.timeout(options)
 
     def tcp_connector(server: PIDE_AI_Server, socket: ServerSocket): PIDE_AI_TCP_Connector = {
       val protocols = PIDE_AI_Protocol.make_table(options)
-      new PIDE_AI_TCP_Connector(server, socket, protocols, handshake_timeout, log, message_log)
+      new PIDE_AI_TCP_Connector(server, socket, protocols, handshake_timeout, log,
+        communication_log)
     }
 
     def run_server(connectors: PIDE_AI_Server => List[PIDE_AI_Connector[?]]): Unit = {
@@ -41,7 +42,7 @@ object PIDE_AI {
 
     def run_proxy(port: Int, protocol: PIDE_AI_Protocol, host_connection: Line_Connection): Unit = {
       val client_connector = new PIDE_AI_TCP_Client_Connector(
-        address, port, handshake_timeout, message_log)
+        address, port, handshake_timeout, communication_log)
       val server = client_connector.remote
       val scope = new Task_Scope[Task[?]]
 
@@ -98,7 +99,7 @@ object PIDE_AI {
     var log_path: Option[Path] = None
     var session_specs: List[PIDE_AI_Session_Spec] = Nil
     var verbose = false
-    var log_messages = false
+    var log_communication = false
     var port: Option[Int] = None
     val client_context = PIDE_AI_Client_Context(PIDE_AI_Client_Context.random_id(),
       Some(PIDE_AI_Client_Context.current_path))
@@ -124,7 +125,7 @@ Usage: isabelle """ + name + """ [OPTIONS]
           session_specs = session_specs ::: List(PIDE_AI_Session_Spec.parse(arg, cwd))),
         "p:" -> (arg => port = Some(Value.Int.parse(arg))),
         "v" -> (_ => verbose = true),
-        "w" -> (_ => log_messages = true)) :::
+        "w" -> (_ => log_communication = true)) :::
         more_option_specs ::: session_spec.option_specs(cwd): _*)
 
     val more_args = getopts(args)
@@ -142,11 +143,18 @@ Usage: isabelle """ + name + """ [OPTIONS]
         override def status_threshold: Time = threshold
       })
     val progress = new Tee_Progress((console :: files)*) with Progress.Global_Interrupts
-    val log = Logger.make_progress(progress)
-    val message_log = if (log_messages) log else Logger.none
+    val log_date = Date.Format("uuuu-MM-dd HH:mm:ss.SSS")
+    val log = Logger.make_progress(new Wrapped_Progress(progress) {
+      override def output(messages: Progress.Output): Unit =
+        super.output(messages.map {
+          case msg: Progress.Message => msg.copy(text = s"${log_date(now())} ${msg.text}")
+          case msg => msg
+        })
+    })
+    val communication_log = if (log_communication) log else Logger.none
 
     val result = Exn.capture {
-      run(new Context(options, specs, port, progress, client_context, log, message_log))
+      run(new Context(options, specs, port, progress, client_context, log, communication_log))
     }
     PIDE_AI_Util.log_failure(log, name, result)
     result match {

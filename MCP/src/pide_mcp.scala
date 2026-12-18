@@ -28,7 +28,7 @@ object PIDE_MCP {
         def run_server(socket: Option[ServerSocket]): Unit =
           context.run_server(server =>
             new PIDE_AI_Stdio_Connector(server, PIDE_MCP_Protocol, context.client_context,
-              context.log, context.message_log, on_client_closed = _ => server.stop()) ::
+              context.log, context.communication_log, on_client_closed = _ => server.stop()) ::
             socket.toList.map(context.tcp_connector(server, _)))
 
         def run_proxy(port: Int): Unit =

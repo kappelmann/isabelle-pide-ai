@@ -119,7 +119,7 @@ class Silent_Progress(progress: PIDE_AI_Progress) extends Wrapped_Progress(progr
   override def nodes_status(status: Progress.Nodes_Status): Unit = ()
 }
 
-class Recode_Progress(progress: PIDE_AI_Progress, unicode_symbols: Boolean)
+class Recode_Output_Progress(progress: PIDE_AI_Progress, unicode_symbols: Boolean)
 extends Wrapped_Progress(progress) {
   override def output(messages: Progress.Output): Unit =
     super.output(messages.map {
