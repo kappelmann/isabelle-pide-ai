@@ -4,13 +4,14 @@ description: Using the Isabelle proof assistant with PIDE AI/PIDE MCP. Use this 
 ---
 
 PIDE AI's tools and services (extensions) are customisable. Some named below may be unavailable. Also load skills of extensions.
-Call tools via MCP or CLI `pide_ai_cli -?`. Unlike MCP, CLI can show progress and you can filter output (e.g. with jq).
-Paths are relative to a working directory (MCP: dir at connection, CLI: CWD).
+- Call tools via MCP or CLI `pide_ai_cli -?`. Unlike MCP, CLI can show progress and you can filter output (e.g. with jq).
+- Paths are relative to a working directory (MCP: dir at connection, CLI: CWD).
+- Prefer tool timeouts over sleep and short waits (a few seconds) with re-querying over long waits.
 
 ## Sessions
 - Sessions may already be running.
 - Each has its own base session, directories, options, and state.
-- Commands and tool calls may be unresponsive as a session's limited threads are busy (e.g. with commands in other theories) or due to GC. Check get_session_state with show_statistics.
+- Commands and tool calls may be unresponsive as a session's limited threads are busy (e.g. with commands in other theories) or due to GC. Check get_session_state.
 - Prefer unloading a stuck theory over session restart.
 
 ## Edits and synchronisation
@@ -26,5 +27,5 @@ Paths are relative to a working directory (MCP: dir at connection, CLI: CWD).
 - A theory status ok means all commands finished without errors. It may still contain sorrys (reported as bad, not as errors), proofs aborted with oops (not reported), and warnings.
 - Errors appear in two forms: error messages and failed commands. A failed command might not have an error message.
 - Request only information you need and set limits: details for a whole theory flood your context.
-- Requested goals missing mid-proof can be due to an earlier error.
+- Requested mid-proof goals missing can be due to an earlier error.
 - Isar diagnostic commands (try0, find_theorems,...): their output appears as info in get_state.
